@@ -1,256 +1,316 @@
-# hhauto
+<div align="center">
+
+# 🤖 hhauto
+
+**End-to-end hh.ru job-search automation in a single Go binary**
+
+Configure accounts, cookies, proxies, and a profile — `hhauto run` drives the funnel through applications, chats, and tests to an interview invitation. A human steps in at exactly three points: interview scheduling, a flagged question (the fact is not in the resume — the AI does not invent it), and a technical pause (captcha exhausted, session logged out).
 
 [![Go](https://img.shields.io/badge/Go-1.26%2B-00ADD8?style=for-the-badge&logo=go&logoColor=white)](https://go.dev/dl/)
 [![License](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20Windows-blue?style=for-the-badge)](#установка)
+[![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20Windows-blue?style=for-the-badge)](#-installation)
+[![CI](https://img.shields.io/github/actions/workflow/status/4q4r/hhauto/ci.yml?style=for-the-badge&logo=github)](https://github.com/4q4r/hhauto/actions/workflows/ci.yml)
+[![Last commit](https://img.shields.io/github/last-commit/4q4r/hhauto?style=for-the-badge&logo=github&logoColor=white)](https://github.com/4q4r/hhauto/commits/main)
 
-> Полностью автоматизированная воронка поиска работы на hh.ru: отклики → чаты → тесты → собес.
+[Quick Start](#-quick-start) · [Architecture](#-architecture) · [Commands](#-commands) · [Configuration](#-configuration) · [Security](#-security) · [Testing](#-testing)
 
-**hhauto** — один бинарник на Go. Настраиваете аккаунты, куки, прокси и профиль —
-`hhauto run` ведёт воронку до приглашения на собеседование. Человек вмешивается
-только в трёх точках: планирование собеса, флаговый вопрос (факта нет в резюме —
-ИИ не выдумывает), реакция на техпаузу (капча исчерпана, разлогин).
+</div>
 
 ---
 
-## Содержание
+## 📑 Table of Contents
 
-- [⚠️ Дисклеймер](#️-дисклеймер)
-- [Что это](#что-это)
-- [Возможности](#возможности)
-- [Архитектура](#архитектура)
-- [Установка](#установка)
-- [Быстрый старт](#быстрый-старт)
-- [Конфигурация](#конфигурация)
-- [Команды](#команды)
-- [ИИ-провайдеры](#ии-провайдеры)
-- [Безопасность](#безопасность)
-- [Антибан-позиция](#антибан-позиция)
-- [Ограничения](#ограничения)
-- [Документация](#документация)
-- [Лицензия](#лицензия)
+- [Disclaimer](#-disclaimer)
+- [What it is](#-what-it-is)
+- [Features](#-features)
+- [Architecture](#-architecture)
+- [Project Structure](#-project-structure)
+- [Installation](#-installation)
+- [Quick Start](#-quick-start)
+- [Configuration](#-configuration)
+- [Commands](#-commands)
+- [AI Providers](#-ai-providers)
+- [Security](#-security)
+- [Anti-ban Posture](#-anti-ban-posture)
+- [Testing](#-testing)
+- [Limitations](#-limitations)
+- [Documentation](#-documentation)
+- [License](#-license)
 
-## ⚠️ Дисклеймер
+## 🚨 Disclaimer
 
-- **Проект не аффилирован с hh.ru.** Это неофициальный инструмент третьей стороны.
-- **Автоматизация нарушает условия сервиса hh.ru.** Парсинг прямо запрещён
-  (п. 4.2.13 правил), «массовые отклики» — основание для блокировки (п. 1.20
-  оферты). **Риск блокировки аккаунта полностью на пользователе.**
-- Используйте на свой риск. Рекомендуется отдельный тестовый аккаунт и режим
-  полуавтомата: включайте фичи постепенно, начинайте с `--dry-run`, держите
-  квоты ниже потолка, читайте вебхуки и очередь ревью.
-- Куки аккаунта — это полный доступ к нему. Храните конфиг и data_dir как пароль.
+- **This project is not affiliated with hh.ru.** It is an unofficial third-party tool.
+- **Automation violates the hh.ru terms of service.** Parsing is explicitly prohibited
+  (clause 4.2.13 of the rules), and "mass applications" are grounds for blocking
+  (clause 1.20 of the offer). **The account-blocking risk is entirely the user's.**
+- Use it at your own risk. A separate test account and semi-automatic mode are
+  recommended: enable features gradually, start with `--dry-run`, keep quotas below
+  the ceiling, and read webhooks and the review queue.
+- Account cookies are full access to that account. Treat the config and `data_dir`
+  as a password.
 
-## Что это
+## 🎯 What it is
 
-Публичный API hh.ru закрыт для соискателей с 15.12.2025, поэтому hhauto работает
-через **веб-API сайта по кукам**: тот же браузерный поверх, что открывается в
-веб-интерфейсе. Система ежедневно:
+hh.ru's public API has been closed to applicants since 15 December 2025, so hhauto
+works through the **site's web API using cookies**: the same browser-facing surface
+that opens in the web interface. Every day the system:
 
-1. поднимает резюме и сканирует источники вакансий;
-2. прогоняет кандидатов через каскад фильтров и ИИ-скоринг;
-3. откликается с ИИ-сопроводительными письмами в рамках дневной квоты;
-4. читает входящие чаты, решает тесты, отвечает из фактов пользователя;
-5. собирает контакты, шлёт email-дубли, рапортует в вебхуки.
+1. lifts resumes and scans vacancy sources;
+2. runs candidates through a filter cascade and AI scoring;
+3. applies with AI cover letters within the daily quota;
+4. reads incoming chats, solves tests, and replies from the user's facts;
+5. collects contacts, sends email duplicates, and reports to webhooks.
 
-Всё состояние — в локальном SQLite. Всё исходящее проходит через идемпотентные
-интенты и журнал решений ИИ — можно воспроизвести, почему был сделан отклик.
+All state lives in local SQLite. Every outgoing action goes through idempotent
+intents and the AI decision ledger — you can reproduce why an application was made.
 
-## Возможности
+## ⚡ Features
 
-- **Автоподнятие резюме** — 6 раз/день (штатный 4-часовой таймер hh + джиттер),
-  подтверждение чтением `updated_at`, капча решается через сервис.
-- **Мультиотклик до 200/день на аккаунт** (официальный потолок hh) с каскадом:
-  нативные фильтры (полное покрытие: роли, метро, форматы, метки, сортировка —
-  плюс язык поисковых запросов в тексте) → exclude-слова (название + описание) →
-  ЧС/БС компаний → рейтинг работодателя → дедуп → ИИ-скоринг с порогом →
-  дневная квота → предфильтр осуществимости → отклик с ИИ-сопроводительным.
-- **Автообщение (chatops)** — поллинг чатов, ИИ-классификация
-  (отказ/приглашение/тест/вопрос/оффер/спам), автоответы **только из фактов**
-  резюме и profile.md; собес и оффер останавливают чат и уведомляют.
-- **Тесты** — внутренние тесты hh решаются ИИ батчами; внешние формы —
-  по умолчанию только черновик (`draft_only`), headless-сабмит — opt-in.
-- **Внешние формы** — детект ссылок по таблице хостов, анти-фишинг
-  (белый список, аборт при поле пароля), изолированный контекст без hh-кук.
-- **Контакты работодателей** — из карточки, сообщений и email, нормализация,
-  дедуп, экспорт в CSV/JSON.
-- **Автолив*** — выход из отклонённых чатов (выключен по умолчанию).
-- **Автоподогрев*** — лестница пингов 24/48/96 ч при тишине
-  (выключен по умолчанию).
-- **Email-дубли откликов** — письмо с PDF резюме через SMTP (STARTTLS обязателен).
-- **Вебхуки** — raw JSON с HMAC, retry и прокси на эндпоинт либо пресеты
-  Telegram/Discord; фильтр по событиям.
-- **Мультиаккаунт + прокси** — аккаунты без ограничений, изоляция cookie jar
-  и User-Agent, прокси опционален и может разделяться между аккаунтами.
-- **Капча-сервисы** — только платные API: 2captcha- и Anti-Captcha-совместимые
-  протоколы (включая CapMonster Cloud), failover-цепочки, провайдеры шарятся.
-- **Очередь ревью** — все флаги (недостающий факт, подозрение на инъекцию,
-  неоднозначность) в одном человеко-контуре с SLA; `status`/`funnel` — воронка
-  и счётчики; `backup` — 7 ротируемых копий БД.
+- **Resume auto-lift** — 6×/day (hh's regular 4-hour timer + jitter), confirmed by
+  reading `updated_at`, captcha solved through a service.
+- **Multi-apply up to 200/day per account** (hh's official ceiling) with a cascade:
+  native filters (full coverage: roles, metro, work formats, labels, sorting — plus
+  the hh query language in the search text) → exclude words (title + description) →
+  company black/white lists → employer rating → dedup → AI scoring with a threshold →
+  daily quota → feasibility pre-filter → apply with an AI cover letter.
+- **Chatops** — chat polling, AI classification (rejection/invitation/test/question/
+  offer/spam), auto-replies **only from facts** in the resume and `profile.md`; an
+  interview or an offer stops the chat and notifies you.
+- **Tests** — hh internal tests are solved by AI in batches; external forms are
+  draft-only by default (`draft_only`), with headless submit as an opt-in.
+- **External forms** — link detection by host table, anti-phishing (allowlist, abort
+  on a password field), isolated context without hh cookies.
+- **Employer contacts** — from the vacancy card, messages, and email; normalization,
+  dedup, CSV/JSON export.
+- **Auto-leave\*** — leave rejected chats (off by default).
+- **Auto-warmup\*** — 24/48/96 h ping ladder during silence (off by default).
+- **Email duplicates of applications** — an email with the resume PDF via SMTP
+  (STARTTLS required).
+- **Webhooks** — raw JSON with HMAC, retry, and proxy to an endpoint or
+  Telegram/Discord presets; event filter.
+- **Multi-account + proxy** — unlimited accounts, isolated cookie jar and User-Agent,
+  proxy optional and shareable between accounts.
+- **Captcha services** — paid APIs only: 2captcha- and Anti-Captcha-compatible
+  protocols (including CapMonster Cloud), failover chains, providers shared across
+  accounts.
+- **Review queue** — every flag (missing fact, injection suspicion, ambiguity) in one
+  human-in-the-loop queue with an SLA; `status`/`funnel` — the funnel and counters;
+  `backup` — 7 rotating database copies.
 
-`*` — фичи по умолчанию выключены, включаются в конфиге.
+`*` — features are off by default and are enabled in the config.
 
-## Архитектура
+## 🏗 Architecture
 
-Модульный монолит, один бинарник. Зависимости направлены вниз:
-`cli → engine → features → {hhapi, ai, store}`; вся сеть — в `hhapi`, `ai`,
-`proxy`, `webhook`; время и случайность инъецируются; состояние только в store.
+A modular monolith, one binary. Dependencies point downward:
+`cli → engine → features → {hhapi, ai, store}`; all network access lives in `hhapi`,
+`ai`, `proxy`, and `webhook`; time and randomness are injected; state lives only in
+the store.
 
 ```mermaid
 flowchart LR
-    U["Оператор"] --> CLI["cli<br/>cobra · --dry-run · --json"]
-    CLI --> ENG["engine<br/>супервизоры аккаунтов:<br/>аккаунты параллельно,<br/>внутри аккаунта последовательно"]
+    U["Operator"] --> CLI["cli<br/>cobra · --dry-run · --json"]
+    CLI --> ENG["engine<br/>account supervisors:<br/>accounts in parallel,<br/>within an account sequential"]
     ENG --> FEAT["features<br/>autolift · multiapply · chatops · testsolve<br/>interview · contacts · warmup · emaildup · setka"]
-    FEAT --> API["hhapi<br/>веб-API hh.ru по кукам<br/>XSRF · retry/backoff · лимитеры<br/>прокси fail-closed"]
-    FEAT --> AI["ai<br/>Runner: промпты · guard · кэш · бюджет"]
-    FEAT --> STORE[("store<br/>SQLite WAL · expand-миграции")]
+    FEAT --> API["hhapi<br/>hh.ru web API over cookies<br/>XSRF · retry/backoff · limiters<br/>fail-closed proxy"]
+    FEAT --> AI["ai<br/>Runner: prompts · guard · cache · budget"]
+    FEAT --> STORE[("store<br/>SQLite WAL · expand migrations")]
     FEAT --> WH["webhook<br/>raw HMAC · telegram · discord"]
-    API --> CAP["captcha<br/>2captcha / anticaptcha<br/>failover-цепочки"]
+    API --> CAP["captcha<br/>2captcha / anticaptcha<br/>failover chains"]
     API --> STORE
     AI --> STORE
 ```
 
-## Установка
+## 📁 Project Structure
 
-**Требования:** Go **1.26+** (только для сборки), аккаунт hh.ru, куки сессии.
+```text
+hhauto/
+├── cmd/hhauto/main.go          entry point: build metadata and exit codes
+├── internal/
+│   ├── cli/                    cobra command tree, wiring, onboarding, daemon loop
+│   ├── engine/                 per-account supervisors, pacing, kill switch, redelivery
+│   ├── features/               automation domains: autolift · multiapply · chatops ·
+│   │                           testsolve · interview · contacts · warmup · emaildup ·
+│   │                           setka · rejections · jobsearch
+│   ├── hhapi/                  cookie-based hh.ru web API: XSRF, retries, limiters,
+│   │                           endpoint overrides, captured live fixtures
+│   ├── ai/                     runner: providers, prompts, guards, cache, budget,
+│   │                           decision ledger
+│   ├── aiprompts/              embedded per-task prompts with TOML front-matter
+│   ├── config/                 strict TOML decode and fail-fast validation
+│   ├── store/                  SQLite (WAL), expand migrations, intents, metrics
+│   ├── captcha/                2captcha- / Anti-Captcha-compatible providers
+│   ├── browser/                the single Chrome entry point: headless forms and the
+│   │                           resume editor runner
+│   ├── cookies/                keyring or encrypted-file session storage
+│   ├── proxy/                  per-reference dialers (SOCKS5 / HTTP / HTTPS)
+│   ├── tlsfp/                  1:1 ClientHello capture and replay
+│   ├── webhook/                raw HMAC, Telegram, and Discord delivery
+│   ├── review/                 human-in-the-loop queue with SLA tracking
+│   ├── scheduler/              timezone-aware run times with persisted jitter
+│   ├── queue/                  typed in-process task queue (per-account FIFO)
+│   ├── console/                the daemon's human-readable console surface
+│   ├── audit/                  metric-key contract and the daily funnel summary
+│   ├── profile/                deterministic resume digest from the stored snapshot
+│   ├── setka/                  Setka client surface for the post-apply DM feature
+│   ├── tasklock/               multi-instance flock exclusion
+│   ├── logging/                structured logs with mandatory redaction
+│   └── smoke/, e2e/, testutil/, devtools/   test and debug harnesses
+├── docs/                       CONFIGURATION.md · PLAN.md · provenance.md · examples
+├── NOTICE/THIRD-PARTY.md       dependency and donor licenses
+├── .github/workflows/          CI (gofmt, vet, govulncheck, race tests, 6-target build)
+│                               and goreleaser on v* tags
+├── Makefile                    build · test · test-fast · lint · snapshot · release
+├── .goreleaser.yaml            six release targets, CGO disabled
+├── go.mod                      Go 1.26 module
+└── LICENSE                     MIT
+```
 
-### Готовые бинарники
+## 📦 Installation
 
-Релизы собираются [goreleaser](https://goreleaser.com) — 6 целей:
-`linux/darwin/windows × amd64/arm64`, CGO отключён. Скачайте архив со страницы
-Releases репозитория и распакуйте бинарник в `PATH`.
+**Requirements:** Go **1.26+** (build only), an hh.ru account, and session cookies.
+
+### Prebuilt binaries
+
+Releases are built with [goreleaser](https://goreleaser.com) for six targets:
+`linux/darwin/windows × amd64/arm64`, with CGO disabled. Once a release is published,
+download the archive from the repository's Releases page and put the binary on `PATH`.
 
 ### go install
 
 ```bash
-git clone <URL репозитория> hhauto && cd hhauto
+git clone https://github.com/4q4r/hhauto.git hhauto && cd hhauto
 go install ./cmd/hhauto
 ```
 
-### Сборка из исходников
+### Build from source
 
 ```bash
-git clone <URL репозитория> hhauto && cd hhauto
-CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(git describe --tags)" -o hhauto ./cmd/hhauto
+git clone https://github.com/4q4r/hhauto.git hhauto && cd hhauto
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(git describe --tags --always)" -o hhauto ./cmd/hhauto
 ```
 
-## Быстрый старт
+## 🚀 Quick Start
 
 ```bash
-# 1. Интерактивный мастер: скелет hhauto.toml, аккаунт, вставка кук,
-#    тест прокси, profile.md по вопросам, проверка сессии, список резюме
+# 1. Interactive wizard: hhauto.toml skeleton, account, cookie paste,
+#    proxy test, profile.md from questions, session check, resume list
 hhauto onboarding
 
-# 2. Проверка конфига (fail-fast, с указанием пути к ошибке)
+# 2. Config check (fail-fast, with the path to the offending value)
 hhauto config validate
 
-# 3. Диагностика окружения: сеть, прокси (egress IP), сессии, БД,
-#    Chrome, баланс капча-сервисов, ИИ
+# 3. Environment diagnostics: network, proxy (egress IP), sessions, DB,
+#    Chrome, captcha-service balance, AI
 hhauto doctor
 
-# 4. Репетиция: полный цикл логируется, ничего не отправляется
+# 4. Rehearsal: the full cycle is logged, nothing is sent
 hhauto run --dry-run
 
-# 5. Боевой режим
+# 5. Live mode
 hhauto run
 ```
 
-Остановка: `Ctrl+C` (SIGINT/SIGTERM) или коснитесь файла `STOP` в `data_dir` —
-движок завершает текущие задачи, сливает очередь и сохраняет куки.
+To stop: `Ctrl+C` (SIGINT/SIGTERM) or touch the `STOP` file in `data_dir` — the
+engine finishes current tasks, drains the queue, and saves cookies.
 
-Полный пример конфига: `hhauto config template` · [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+Full config example: `hhauto config template` · [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
-## Конфигурация
+## ⚙ Configuration
 
-TOML, по умолчанию `~/.config/hhauto/hhauto.toml` (переопределяется `--config`).
-Плейсхолдеры: `{data_dir}`, `${ENV_VAR}` (несуществующая переменная = ошибка
-загрузки), `~` в строковых значениях. Секреты — только через env (`*_env`),
-валидация fail-fast при старте.
+TOML, by default `~/.config/hhauto/hhauto.toml` (override with `--config`).
+Placeholders: `{data_dir}`, `${ENV_VAR}` (an unset variable aborts the load), and
+`~` in string values. Secrets normally come from environment variables (`*_env`);
+AI provider keys may also be set inline in the config (`api_key`, which takes
+precedence over `api_key_env`). Validation is fail-fast at startup.
 
-| Секция | Назначение |
-|---|---|
-| `[general]` | `data_dir`, IANA-часовой пояс, глобальный `dry_run` |
-| `[storage]` | путь SQLite, `busy_timeout_ms`, `cookie_store` = `vault`\|`plain` (T48) |
-| `[log]` | уровень/формат/файл; `redact_secrets` — `false` запрещена валидатором |
-| `[api]` + `[api.endpoints.override]` | режим `web`; переопределение любого эндпоинта (страховка от дрейфа неофициального API) |
-| `[captcha.<id>]` | провайдер: `protocol`, `base_url`, `key_env`, таймауты |
-| `[proxy.<id>]` | `socks5/http/https`, `pass_env`; аккаунты могут шарить прокси |
-| `[accounts.<id>]` | куки, UA, `proxy_ref`, rps, `daily_apply_cap` (200), `captcha_chain` |
-| `[ai]` | бюджеты, `[ai.providers]` (3 диалекта), `[ai.models]`, `[ai.tasks]`, `[ai.pricing]` |
-| `[features.*]` | тумблеры фич: `auto_lift`, `multiapply`, `chatops`, `testsolve`, `interview`, `contacts`, `emaildup`, `relevance`, `setka` (T61: авто-ЛС в Сетке после отклика, транспорт ждёт живую разведку), `resume_visibility` |
-| `[pacing]` | окно активности, режим `adaptive/uniform/burst`, ночные паузы |
-| `[webhook.<id>]` | `preset=raw/telegram/discord`, HMAC-секрет, события, retry |
-| `[runs.<id>]` | профили мультиотклика: запрос на языке запросов hh (AND/OR/NOT/кавычки/скобки, поля NAME:/COMPANY_NAME:/DESCRIPTION:/!ID:/!COMPANY_ID:), окна, полное покрытие нативных фильтров (роли, метро, форматы работы, метки, сортировка), ЧС/БС, рейтинг, письма |
-| `[review]` | SLA очереди ручного разбора |
-| `[forms]` | внешние формы: домены, `draft_only/headless`, анти-фишинг |
-| `[email]` | SMTP (`pass_env`), шаблоны, лимиты |
-| `[warmup]` | автоподогрев: тишина, лестница пингов, выходные |
-| `[schedule]` | джиттер расписаний, политика пропущенных запусков |
+| Section | Purpose |
+| :-- | :-- |
+| `[general]` | `data_dir`, IANA timezone, global `dry_run` |
+| `[storage]` | SQLite path, `busy_timeout_ms`, `cookie_store` = `vault`\|`plain` (T48) |
+| `[log]` | level/format/file; `redact_secrets` — `false` is rejected by the validator |
+| `[api]` + `[api.endpoints.override]` | `web` mode; override any endpoint (insurance against unofficial API drift) |
+| `[captcha.<id>]` | provider: `protocol`, `base_url`, `key_env`, timeouts |
+| `[proxy.<id>]` | `socks5/http/https`, `pass_env`; accounts can share a proxy |
+| `[accounts.<id>]` | cookies, UA, `proxy_ref`, rps, `daily_apply_cap` (200), `captcha_chain` |
+| `[ai]` | budgets, `[ai.providers]` (3 dialects), `[ai.models]`, `[ai.tasks]`, `[ai.pricing]` |
+| `[features.*]` | feature toggles: `auto_lift`, `multiapply`, `chatops`, `testsolve`, `interview`, `contacts`, `emaildup`, `relevance`, `setka` (T61: auto-DM in Setka after applying; the transport awaits live reconnaissance), `resume_visibility` |
+| `[pacing]` | activity window, `adaptive/uniform/burst` mode, night pauses |
+| `[webhook.<id>]` | `preset=raw/telegram/discord`, HMAC secret, events, retry |
+| `[runs.<id>]` | multi-apply profiles: hh query-language request (AND/OR/NOT/quotes/parentheses, fields `NAME:`/`COMPANY_NAME:`/`DESCRIPTION:`/`!ID:`/`!COMPANY_ID:`), windows, full native filter coverage (roles, metro, work formats, labels, sorting), black/white lists, rating, letters |
+| `[review]` | manual-review queue SLA |
+| `[forms]` | external forms: domains, `draft_only/headless`, anti-phishing |
+| `[email]` | SMTP (`pass_env`), templates, limits |
+| `[warmup]` | auto-warmup: silence, ping ladder, weekends |
+| `[schedule]` | schedule jitter, missed-run policy |
 
-Полный комментированный пример — [docs/CONFIGURATION.md](docs/CONFIGURATION.md)
-или `hhauto config template`.
+The full commented example is in [docs/CONFIGURATION.md](docs/CONFIGURATION.md)
+or in the output of `hhauto config template`.
 
-## Команды
+## 🧭 Commands
 
-Глобальные флаги: `--config <путь>`, `--dry-run`, `--log-level debug|info|warn|error`,
+Global flags: `--config <path>`, `--dry-run`, `--log-level debug|info|warn|error`,
 `--json`, `--no-color`.
 
-| Команда | Назначение |
-|---|---|
-| `hhauto onboarding` | интерактивный мастер первого запуска |
-| `hhauto account add\|list\|check\|remove` | аккаунты: `add --id --proxy --cookies-file`, `check` — живая проверка сессии, `remove --yes` |
-| `hhauto run [--once] [--daemon] [--task-type T] [--profile ID] [--feature X] [--account ID] [--dry-run]` | движок до прерывания; `--once` — разово обработать текущие задачи; `--daemon` — цикл «отклики → сон 24ч» до стопа (exit 2 = сессия слетела); `--task-type all\|multiapply\|resume_improve` — параллельные инстансы с разными задачами (`all` — эксклюзивно, как раньше) |
-| `hhauto stop` | аварийный стоп: пишет `<data_dir>/STOP`, работающий движок останавливается аккуратно |
-| `hhauto status [--account ID]` | состояния аккаунтов, счётчики дня, ревью, ближайшие расписания |
-| `hhauto funnel [--days N]` | воронка: просмотрено → прошло фильтры → отклики → пропуски |
-| `hhauto vacancies search --profile ID [--limit N]` | превью каскада без отклика (никогда не откликается) |
-| `hhauto resume list \| lift [--account ID]` | снимки резюме; ручной подъём |
-| `hhauto resume improve --resume HASH [--account ID] [--fields title,about] [--dry-run] [--confirm]` | улучшение полей резюме через ИИ (T29-пайплайн) для любого резюме; базовое (не клон) — только с `--confirm`; без браузер-редактора применяется через API-update с деградацией в review |
-| `hhauto chats list\|show\|reply\|leave` | чаты: `reply --text` (ссылки запрещены), `leave --yes`, `list --state` |
-| `hhauto contacts export [--format csv\|json]` | экспорт собранных контактов |
-| `hhauto tests list\|show\|open\|solve ID` | тесты: артефакты ответов, URL внешней формы, принудительное решение черновиком |
-| `hhauto review list\|show\|resolve\|ignore` | очередь ручного разбора; `resolve ID --decision apply[\|--value "текст"]\|discard` — решение человека по needs_human-вердикту improve (apply через обычный apply-путь, `--value` — свой текст вместо AI-предложения; dry-run/JSON поддерживаются) |
-| `hhauto profile edit` | profile.md в `$EDITOR` |
-| `hhauto ai status\|eval [--task]` | расход токенов/USD за день; золотая регрессия промптов |
-| `hhauto ai compare <expA> <expB> [--days N]` | сравнение двух экспериментов (`prompt_ver`/`model`) по ai_decisions: needs-human, уверенность, латентность, стоимость |
-| `hhauto config validate\|template` | проверка конфига; полный комментированный шаблон |
-| `hhauto doctor` | диагностика: конфиг, диск, куки, прокси, сессии, капча, Chrome, ИИ |
-| `hhauto tls-probe [--force] [--host H]` | ручное переснятие реального ClientHello cloakbrowser и кэш 1:1 TLS-спеки (`data_dir/browser/tls_spec.json`); движок снимает спеку автоматически при первом запуске — команда не обязательна |
-| `hhauto backup` | бэкап SQLite (`VACUUM INTO`), хранит 7 копий |
-| `hhauto version` | версия и коммит сборки |
+| Command | Purpose |
+| :-- | :-- |
+| `hhauto onboarding` | interactive first-run wizard |
+| `hhauto account add\|list\|check\|remove` | accounts: `add --id --proxy --cookies-file`, `check` — live session check, `remove --yes` |
+| `hhauto run [--once] [--daemon] [--task-type T] [--profile ID] [--feature X] [--account ID] [--dry-run]` | engine until interrupted; `--once` — process the current tasks once; `--daemon` — "applications → sleep 24 h" loop until stopped (exit 2 = session lost); `--task-type all\|multiapply\|resume_improve` — parallel instances with different task types (`all` is exclusive, as before) |
+| `hhauto stop` | emergency stop: writes `<data_dir>/STOP`; a running engine stops gracefully |
+| `hhauto status [--account ID]` | account states, daily counters, reviews, upcoming schedules |
+| `hhauto funnel [--days N]` | funnel: viewed → passed filters → applications → skips |
+| `hhauto vacancies search --profile ID [--limit N]` | cascade preview without applying (never applies) |
+| `hhauto resume list \| lift [--account ID]` | resume snapshots; manual lift |
+| `hhauto resume improve --resume HASH [--account ID] [--fields title,about] [--dry-run] [--confirm]` | AI improvement of resume fields (T29 pipeline) for any resume; a base (non-clone) resume requires `--confirm`; without the browser editor the plan is applied through the API update with degradation to review |
+| `hhauto resume create --title T [--account ID] [--no-improve]` | create a new resume shell and run the improve pipeline over it (the AI fills the shell from `profile.md`); `--no-improve` keeps the bare shell |
+| `hhauto resume sync-lineage [--account ID]` | register resume clone lineage from the live shard (idempotent) |
+| `hhauto chats list\|show\|reply\|leave` | chats: `reply --text` (links are prohibited), `leave --yes`, `list --state` |
+| `hhauto contacts export [--format csv\|json]` | export collected contacts |
+| `hhauto tests list\|show\|open\|solve ID` | tests: answer artifacts, external-form URL, forced draft solving |
+| `hhauto review list\|show\|resolve\|ignore` | manual-review queue; `resolve ID --decision apply[\|--value "text"]\|discard` — a human decision on an improve `needs_human` verdict (apply goes through the normal apply path; `--value` supplies your own text instead of the AI proposal; dry-run/JSON supported) |
+| `hhauto rejections analyze [--account ID] [--days N]` | rejection loop (MVP): collect discard-filtered negotiations, analyze fresh ones with the `reject_analysis` AI task, print a category report and fix plan (report-only, nothing is applied) |
+| `hhauto profile edit` | edit `profile.md` in `$EDITOR` |
+| `hhauto ai status\|eval [--task]` | token/USD spend for the day; golden prompt regression |
+| `hhauto ai compare <expA> <expB> [--days N]` | compare two experiments (`prompt_ver`/`model`) over `ai_decisions`: needs-human, confidence, latency, cost |
+| `hhauto config validate\|template` | config check; full commented template |
+| `hhauto doctor` | diagnostics: config, disk, cookies, proxy, sessions, captcha, Chrome, AI |
+| `hhauto tls-probe [--force] [--host H]` | manually re-capture the real ClientHello from cloakbrowser and cache the 1:1 TLS spec (`data_dir/browser/tls_spec.json`); the engine captures the spec automatically on first run, so this command is optional |
+| `hhauto backup` | SQLite backup (`VACUUM INTO`), keeps 7 copies |
+| `hhauto version` | build version and commit |
 
-## ИИ-провайдеры
+## 🧠 AI Providers
 
-Три диалекта на выбор провайдера — `openai-chat`, `openai-responses`,
-`anthropic-messages`. Диалект ≠ вендор: любой OpenAI-совместимый сервис
-(OpenRouter, Ollama, vLLM, GLM, DeepSeek, xAI, Gemini-compat) подключается
-через `openai-chat`. Ключи — только через env. Расход: `hhauto ai status`.
+Three dialects, chosen per provider: `openai-chat`, `openai-responses`,
+`anthropic-messages`. The dialect is not the vendor: any OpenAI-compatible service
+(OpenRouter, Ollama, vLLM, GLM, DeepSeek, xAI, Gemini-compat) connects through
+`openai-chat`. Keys come from `api_key_env` or an inline `api_key` (inline wins).
+Spend: `hhauto ai status`.
 
 ```toml
 [ai]
-daily_budget_tokens = 0            # 0 = безлимит
+daily_budget_tokens = 0            # 0 = unlimited
 on_budget_exceed = "needs_human_only"
 
-# GLM (Z.AI, OpenAI-совместимый)
+# GLM (Z.AI, OpenAI-compatible)
 [ai.providers.glm]
 dialect = "openai-chat"
 base_url = "https://api.z.ai/api/paas/v4"
 api_key_env = "HHAUTO_GLM_KEY"
-# api_key = "..."                      # T48: ключ прямо в конфиге (приоритет над api_key_env)
+# api_key = "..."                      # T48: key directly in the config (wins over api_key_env)
 
-# OpenRouter (сотни моделей одним ключом)
+# OpenRouter (hundreds of models with one key)
 [ai.providers.openrouter]
 dialect = "openai-chat"
 base_url = "https://openrouter.ai/api/v1"
 api_key_env = "HHAUTO_OPENROUTER_KEY"
 
-# Ollama локально (ключ обязателен, но игнорируется)
+# Ollama locally (a key is required but ignored)
 [ai.providers.local]
 dialect = "openai-chat"
 base_url = "http://localhost:11434/v1"
 api_key_env = "HHAUTO_OLLAMA_KEY"
 
-# Anthropic (нативный Messages API)
+# Anthropic (native Messages API)
 [ai.providers.anthropic]
 dialect = "anthropic-messages"
 base_url = "https://api.anthropic.com"
@@ -262,102 +322,115 @@ model = "glm-5.3"
 reasoning_effort = "low"           # none|minimal|low|medium|high|xhigh|max
 max_output_tokens = 1024
 temperature = 0.2
-fallback = ""                      # альтернативный профиль модели
+fallback = ""                      # alternative model profile
 
 [ai.tasks.vacancy_scoring]
 model_profile = "scorer"
 cache_ttl_hours = 24
 ```
 
-Задачи со строгими JSON-схемами: `vacancy_scoring`, `cover_letter`,
-`chat_reply`, `test_answer`, `warmup_ping`, `message_classification`,
-`contact_extraction`, `link_detection`, `setka_classify`,
-`setka_personalize`. Анти-галлюцинация на контракте:
-`used_facts`/`missing_data`/`needs_human` — нет факта в резюме/profile.md,
-значит флаг человеку, а не выдумка. Недоверенные тексты (вакансии, чаты,
-тесты) идут только в user-блок со случайными ограничителями; инъекция даёт
-`injection_suspected` и флаг ревью.
+Tasks with strict JSON schemas: `vacancy_scoring`, `cover_letter`, `chat_reply`,
+`test_answer`, `warmup_ping`, `message_classification`, `contact_extraction`,
+`link_detection`, `setka_classify`, `setka_personalize`. Anti-hallucination is part
+of the contract: `used_facts`/`missing_data`/`needs_human` — if the fact is not in
+the resume or `profile.md`, the result is a human flag, not an invention. Untrusted
+texts (vacancies, chats, tests) go only into the user block with random delimiters;
+an injection attempt yields `injection_suspected` and a review flag.
 
-## Безопасность
+## 🔒 Security
 
-- **Куки = креды полного доступа.** OS-keyring (через 99designs/keyring),
-  fallback — зашифрованный файл (Argon2id + XChaCha20-Poly1305). Пароли
-  вводятся prompt'ом, не аргументами CLI.
-- **Redact логов неотключаем** — `redact_secrets = false` отвергается
-  валидатором; токены/XSRF/куки не попадают в логи.
-- **Kill-switch двухканальный** — сигналы (SIGINT/SIGTERM) и файл `STOP`
-  в `data_dir`; проверяется перед каждым действием.
-- **Dry-run только явным флагом** — по умолчанию всё отправляется; в dry-run
-  каждая мутация логируется, ничего не уходит.
-- **Прокси fail-closed** — у клиента аккаунта нет транспорта без прокси;
-  SOCKS5 с remote-DNS; отключить проверку TLS из TOML невозможно.
-- **ИИ не действует сам** — только структурированная рекомендация; исполняет
-  Go-код. Исходящее PII — только из allowlist-полей профиля.
-- **Анти-фишинг форм** — поле пароля = немедленный аборт; только домены
-  из `allowed_domains`.
-- **Разлогин обнаружен → аккаунт приостановлен** (`needs_relogin`), авторизация
-  не повторяется автоматически.
+- **Cookies are full-access credentials.** OS keyring (via `99designs/keyring`),
+  fallback — an encrypted file (Argon2id + XChaCha20-Poly1305). Passwords are entered
+  via a prompt, never as CLI arguments.
+- **Log redaction cannot be disabled** — `redact_secrets = false` is rejected by the
+  validator; tokens/XSRF/cookies never reach the logs.
+- **Two-channel kill switch** — signals (SIGINT/SIGTERM) and the `STOP` file in
+  `data_dir`; checked before every action.
+- **Dry-run only by explicit flag** — by default everything is sent; in dry-run every
+  mutation is logged and nothing leaves the machine.
+- **Fail-closed proxy** — an account client has no transport without a proxy; SOCKS5
+  with remote DNS; disabling TLS verification from TOML is impossible.
+- **The AI does not act on its own** — it produces a structured recommendation only;
+  Go code executes it. Outgoing PII comes only from allowlisted profile fields.
+- **Form anti-phishing** — a password field means an immediate abort; only domains
+  from `allowed_domains` are allowed.
+- **Logout detected → account suspended** (`needs_relogin`); authorization is not
+  retried automatically.
 
-## Антибан-позиция
+## 🛡 Anti-ban Posture
 
-hhauto не маскируется под человека — он ведёт себя как очень дисциплинированный
-браузер и держится в рамках официальных лимитов:
+hhauto does not masquerade as a human — it behaves like a very disciplined browser
+and stays within official limits:
 
-- **Квота 200 откликов/день** — официальный потолок hh; автоподнятие — 6/день,
-  строго по серверному 4-часовому таймеру с джиттером.
-- **Pacing** — окно активности (`08:00-22:00`), режимы распределения
-  adaptive/uniform/burst, ночные паузы, per-account `rps` и глобальные лимитеры.
-- **Backoff и circuit breaker** на 429/403/капчу, деградация лимитера при 429.
-- **Никаких ссылок в исходящих** — отклики, сопроводительные и сообщения
-  проходят валидатор: ссылки триггерят теневой бан.
-- **Дедуп с нативным автоответчиком hh** — не откликаться дважды на ту же
-  вакансию.
-- **TLS-fingerprint 1:1 (T37 v3, T50)** — транспорт не подбирает «ближайший»
-  пресет: ClientHello снимается байт-в-байт с реального cloakbrowser через
-  локальный CONNECT-тап — автоматически при первом запуске движка
-  (`hhauto tls-probe` — ручной ретриггер), и каждое hh-соединение
-  переигрывает именно его (GREASE, key shares и session id при этом
-  перегенерируются на каждое соединение, как у настоящего браузера;
-  порядок расширений переставляется per-connection — Chrome ≥110 делает
-  так же). User-Agent тоже берётся из захвата; пресетных профилей и
-  аппроксимации больше нет — сорванный захват останавливает команду
-  с внятной ошибкой.
-- Изоляция cookie jar и UA per-account; тайминговая изоляция расписаний.
-  Связывание аккаунтов по устройству/TLS на стороне hh всё же возможно —
-  пер-аккаунтный прокси снижает риск, но не гарантирует.
+- **Quota of 200 applications/day** — hh's official ceiling; auto-lift is 6/day,
+  strictly on the server's 4-hour timer with jitter.
+- **Pacing** — activity window (`08:00-22:00`), adaptive/uniform/burst distribution
+  modes, night pauses, per-account `rps`, and global limiters.
+- **Backoff and circuit breaker** on 429/403/captcha, with limiter degradation on 429.
+- **No links in outgoing messages** — applications, cover letters, and messages pass
+  a validator: links trigger a shadow ban.
+- **Dedup with hh's native auto-responder** — never apply to the same vacancy twice.
+- **TLS fingerprint 1:1 (T37 v3, T50)** — the transport does not pick the "closest"
+  preset: the ClientHello is captured byte-for-byte from the real cloakbrowser
+  through a local CONNECT tap — automatically on the engine's first run
+  (`hhauto tls-probe` re-triggers it manually) — and every hh connection replays
+  exactly that one (GREASE, key shares, and session id are regenerated per
+  connection, as in a real browser; extension order is permuted per connection —
+  Chrome ≥110 does the same). The User-Agent also comes from the capture; preset
+  profiles and approximation no longer exist — a failed capture stops the command
+  with a clear error.
+- Cookie-jar and UA isolation per account; schedule timing isolation. Device/TLS
+  correlation of accounts on hh's side is still possible — a per-account proxy
+  reduces the risk but does not guarantee it.
 
-## Ограничения
+## 🧪 Testing
 
-- **Неофициальный API.** Контракты веб-API получены реверсом и могут меняться;
-  страхование — через `[api.endpoints.override]`, но поломки возможны после
-  обновлений hh.
-- **Headless-формы** — требуют локальный Chrome в `PATH`; по умолчанию внешние
-  тесты решаются только до черновика (`draft_only`). Анти-бот сайтов-форм —
-  главная неизвестная: часть форм не решится.
-- **Автоприменение ИИ-улучшений клона** (`[features.autoclone.improve.editor]`) —
-  тоже требует локальный Chrome: POST-семейство `/profile/**` закрыто edge-гейтом
-  hh для не-браузерных TLS-клиентов, поэтому план применяется через реальные
-  страницы редактора (chromedp: одноразовый профиль, куки аккаунта инжектируются
-  только домену hh.ru, верификация чтением get_by_hash). Без Chrome план
-  паркуется в review для ручного применения.
-- **Импорт аккаунта из браузера** (`account add --browser chrome`) — отложен
-  (R13): сессия импортируется из `--cookies-file` (Netscape cookies.txt или
-  JSON-экспорт); прямой выгрузкой cookies из профиля Chrome v1 не делает.
-- **WebSocket-push** — фича зарезервирована в конфиге (`websocket_push`),
-  в v1 используется поллинг; на роадмапе.
-- **Мобильный API** hh (Android-эмуляция) не реализован в v1 — задокументирован
-  как аварийный fallback.
-- **Лимиты hh** — 200 откликов/день на аккаунт и 6 подъёмов/день жёсткие:
-  приложение не превысит их; работа на пределе повышает внимание антифрода.
-- **ToS.** См. дисклеймер: автоматизация запрещена правилами hh.ru.
+```bash
+make test        # go test -race -p 2 ./...
+make test-fast   # go test -p 2 ./...
+make lint        # go vet ./..., gofmt check, golangci-lint when installed
+make build       # CGO_ENABLED=0 static binary with version metadata
+```
 
-## Документация
+CI (`.github/workflows/ci.yml`) runs `gofmt`, `go vet`, `govulncheck`, the race
+suite, and a six-target cross-build (`linux/darwin/windows × amd64/arm64`).
+`.github/workflows/release.yml` runs goreleaser on `v*` tags.
 
-- [docs/CONFIGURATION.md](docs/CONFIGURATION.md) — полный пример TOML с пояснениями
-- [docs/PLAN.md](docs/PLAN.md) — технический план (архитектура, воркфлоу, риски)
-- [docs/provenance.md](docs/provenance.md) — происхождение идей и заимствований
-- [NOTICE/THIRD-PARTY.md](NOTICE/THIRD-PARTY.md) — лицензии зависимостей и доноров
+## 🚧 Limitations
 
-## Лицензия
+- **Unofficial API.** The web-API contracts were obtained by reverse engineering and
+  may change; `[api.endpoints.override]` is the insurance, but breakage is possible
+  after hh updates.
+- **Headless forms** require a local Chrome in `PATH`; by default external tests are
+  solved only up to a draft (`draft_only`). Anti-bot protection on form sites is the
+  main unknown: some forms will not be solved.
+- **Auto-applying AI improvements to a clone** (`[features.autoclone.improve.editor]`)
+  also requires a local Chrome: the `/profile/**` POST family is closed by hh's edge
+  gate for non-browser TLS clients, so the plan is applied through the real editor
+  pages (chromedp: disposable profile, account cookies injected only into the hh.ru
+  domain, verification by reading `get_by_hash`). Without Chrome the plan is parked
+  in review for manual application.
+- **Browser account import** (`account add --browser chrome`) is deferred (R13):
+  the session is imported from `--cookies-file` (Netscape `cookies.txt` or a JSON
+  export); v1 does not dump cookies directly from a Chrome profile.
+- **WebSocket push** is reserved in the config (`websocket_push`); v1 uses polling.
+  It is on the roadmap.
+- **The mobile API** of hh (Android emulation) is not implemented in v1 — it is
+  documented as an emergency fallback.
+- **hh limits** — 200 applications/day per account and 6 lifts/day are hard caps:
+  the tool will not exceed them, and running at the limit raises anti-fraud
+  attention.
+- **ToS.** See the disclaimer: automation is prohibited by the hh.ru rules.
 
-[MIT](LICENSE). Проект не связан с hh.ru и не одобрен им.
+## 📚 Documentation
+
+- [docs/CONFIGURATION.md](docs/CONFIGURATION.md) — full TOML example with explanations
+- [docs/PLAN.md](docs/PLAN.md) — technical plan (architecture, workflows, risks)
+- [docs/provenance.md](docs/provenance.md) — where the ideas and borrowings came from
+- [NOTICE/THIRD-PARTY.md](NOTICE/THIRD-PARTY.md) — dependency and donor licenses
+
+The deep-dive documents are currently written in Russian.
+
+## 📄 License
+
+[MIT](LICENSE). This project is not connected with hh.ru and is not endorsed by it.
